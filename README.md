@@ -18,7 +18,8 @@ At a small sports complex, renters book courts by phone, text or walk-in. The sc
 ## MVP scope
 
 In:
-- One facility, a fixed set of courts (e.g. 3 courts), open hours per day (e.g. 8:00–22:00)
+- One facility with 2 courts, open 7:00–23:00 (16 one-hour slots per court per day)
+- Peak and evening pricing: $240/hour, or $200/hour for slots starting at 21:00 or later
 - One-hour slots, booked on the hour
 - Renter: sign up, log in, view the week, book, cancel own booking
 - Manager: view all bookings, cancel any booking, weekly report (bookings and revenue per court, busiest hours)
@@ -30,19 +31,22 @@ Out (until the MVP is live):
 ## Data model
 
 ```
-User      (id, name, email, password_hash, role [RENTER | MANAGER], created_at)
-Court     (id, name, hourly_rate_cents, active)
-Booking   (id, court_id -> Court, user_id -> User, start_time, end_time,
-           status [BOOKED | CANCELLED], price_cents, created_at)
+Court        (id, name, active)
+PricingRule  (id, start_hour, end_hour, rate_cents)     e.g. 7–21 → 24000, 21–23 → 20000
+AppUser      (id, name, email, role [RENTER | MANAGER], created_at)
+Booking      (id, court_id -> Court, user_id -> AppUser, start_time, end_time,
+              status [BOOKED | CANCELLED], price_cents, created_at)
 ```
 
 Booking rules:
-1. `start_time` is on the hour and `end_time = start_time + 1 hour`.
-2. The slot is inside opening hours and not in the past.
+1. `start_time` is on the hour and `end_time = start_time + 1 hour` (enforced by CHECK constraints).
+2. The slot is inside opening hours (7:00–23:00) and not in the past (checked in the service layer).
 3. Only one active booking per court per start time:
    `UNIQUE (court_id, start_time) WHERE status = 'BOOKED'` (a partial unique index in PostgreSQL).
    If two people book the same slot at the same moment, the database rejects the second insert, and the API returns `409 Conflict`.
-4. `price_cents` is copied from the court's rate at booking time, so later rate changes don't rewrite history.
+4. The price comes from the pricing rule that covers the slot's start hour, and is saved as `price_cents` on the booking. Changing prices later never rewrites what past renters paid.
+
+Times are stored as the facility's local time. The schema lives in Flyway migrations under `src/main/resources/db/migration`.
 
 ## API
 
